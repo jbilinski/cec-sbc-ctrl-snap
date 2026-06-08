@@ -1,0 +1,10 @@
+# Snap build artifacts
+*.snap
+/parts/
+/stage/
+/prime/
+
+# Rust build output
+/target/
+
+.DS_Store

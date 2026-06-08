@@ -1,0 +1,70 @@
+name: build-snap
+
+# Builds the arm64 .snap for Raspberry Pi 4 / Ubuntu Core, publishes it as a
+# workflow artifact, and attaches it to a GitHub Release on v* tags.
+#
+# Why an arm64 runner: the Pi4 target needs an arm64 snap. Building natively on a
+# GitHub-hosted arm64 runner is far simpler and more reliable than cross-compiling
+# the Rust part *and* the arm64 stage-packages (v4l-utils, libdrm-tests) from x86.
+# GitHub's `ubuntu-22.04-arm` runners are free for public repositories; for a
+# private repo enable arm64 larger runners, or build locally with
+# `snapcraft remote-build` (which builds on Launchpad). See the README.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Fast x86 compile + lint feedback before spending arm64 runner minutes.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --release -- -D warnings
+      - run: cargo build --release
+
+  build-snap:
+    needs: check
+    runs-on: ubuntu-22.04-arm   # native arm64 build for the Pi4 target
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build snap
+        id: build
+        uses: snapcore/action-build@v1
+      - name: Upload snap artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cec-sbc-ctrl-arm64-snap
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
+
+  release:
+    needs: build-snap
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the GitHub Release and upload assets
+    steps:
+      - name: Download snap artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cec-sbc-ctrl-arm64-snap
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Create the release if it doesn't exist yet, then (re)upload the snap.
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+                 --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" ./*.snap --repo "$GITHUB_REPOSITORY" --clobber

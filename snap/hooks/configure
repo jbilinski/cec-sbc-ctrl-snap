@@ -1,0 +1,37 @@
+#!/bin/sh
+# Seed sane defaults on install/refresh so the daemon starts with a known
+# schedule. Operators override these with `snap set cec-sbc-ctrl <key>=<value>`
+# or the web UI. Weekdays default to 08:00-18:00; weekends are left uncontrolled.
+set -e
+
+setdef() {
+	if [ -z "$(snapctl get "$1" 2>/dev/null || true)" ]; then
+		snapctl set "$1=$2"
+	fi
+}
+
+for day in monday tuesday wednesday thursday friday; do
+	setdef "schedule.$day.enabled" "true"
+	setdef "schedule.$day.on" "08:00"
+	setdef "schedule.$day.off" "18:00"
+done
+
+for day in saturday sunday; do
+	setdef "schedule.$day.enabled" "false"
+	setdef "schedule.$day.on" "08:00"
+	setdef "schedule.$day.off" "18:00"
+done
+
+setdef reconcile-interval "60"
+setdef cec-device "/dev/cec0"
+setdef cec-target "0"
+setdef osd-name "kiosk"
+setdef port "8088"
+setdef web-ui "true"
+
+# HDMI port power cycling (off by default). Defaults drive DRM/KMS via the
+# bundled helper; single-quoted so $SNAP is expanded at run time, not now.
+setdef hdmi-power "false"
+setdef hdmi-off-delay "5"
+setdef hdmi-on-cmd '$SNAP/bin/hdmi-power on'
+setdef hdmi-off-cmd '$SNAP/bin/hdmi-power off'

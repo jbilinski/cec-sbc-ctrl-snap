@@ -1,0 +1,58 @@
+name: cec-sbc-ctrl
+base: core22
+version: '0.1.0'
+summary: Scheduled HDMI-CEC display power control (SBC / Ubuntu Core)
+description: |
+  Turns an attached HDMI display on/off on a per-weekday schedule via HDMI-CEC,
+  using cec-ctl (v4l-utils) against /dev/cec0 on a single-board computer such as
+  a Raspberry Pi 4. Each day of the week has an enable toggle plus turn-on and
+  turn-off times. A reconcile loop enforces the schedule and recovers from
+  reboots mid-window; manual On/Off overrides the schedule until the next
+  scheduled transition.
+
+  Configure with the web UI (default http://localhost:8088) or with snap set:
+    snap set cec-sbc-ctrl schedule.monday.enabled=true
+    snap set cec-sbc-ctrl schedule.monday.on=08:00 schedule.monday.off=18:00
+    snap set cec-sbc-ctrl reconcile-interval=60 cec-device=/dev/cec0 cec-target=0
+
+  Optionally also cut/restore the HDMI signal around CEC (Raspberry Pi):
+    snap set cec-sbc-ctrl hdmi-power=true hdmi-off-delay=5
+  The default uses DRM/KMS (modetest); vcgencmd display_power is a no-op under
+  full KMS. See the README for the compositor/persistence caveats.
+
+  Strict confinement needs /dev/cec0 granted via a custom-device slot in the
+  gadget snap (see docs/gadget-custom-device.md). For quick testing on a device
+  whose gadget you cannot change, install with --devmode.
+
+grade: stable
+confinement: strict
+
+apps:
+  cec-sbc-ctrl:
+    command: bin/launch
+    daemon: simple
+    restart-condition: always
+    plugs:
+      - network-bind   # web UI on :8088
+      - cec-dev        # /dev/cec0 via the gadget's custom-device slot
+      - opengl         # /dev/dri/card0 for the DRM/KMS HDMI-power default (modetest)
+
+plugs:
+  cec-dev:
+    interface: custom-device
+    custom-device: hdmi-cec
+
+parts:
+  cec-sbc-ctrl:
+    plugin: rust
+    source: .
+    rust-channel: stable
+    override-build: |
+      craftctl default
+      install -D -m 0755 "$CRAFT_PART_SRC/launch.sh" "$CRAFT_PART_INSTALL/bin/launch"
+      install -D -m 0755 "$CRAFT_PART_SRC/hdmi-power.sh" "$CRAFT_PART_INSTALL/bin/hdmi-power"
+  cec-tools:
+    plugin: nil
+    stage-packages:
+      - v4l-utils      # provides /usr/bin/cec-ctl
+      - libdrm-tests   # provides /usr/bin/modetest (DRM/KMS HDMI power default)
